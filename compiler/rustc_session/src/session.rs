@@ -29,9 +29,9 @@ use rustc_span::{RealFileName, Span, Symbol};
 use rustc_structures::{CrateType, Limit};
 use rustc_target::asm::InlineAsmArch;
 use rustc_target::spec::{
-    Arch, CfgAbi, CodeModel, DebuginfoKind, MergeFunctions, Os, PanicStrategy, RelocModel,
-    RelroLevel, SanitizerSet, SmallDataThresholdSupport, SplitDebuginfo, StackProtector,
-    SymbolVisibility, Target, TargetTuple, TlsModel, apple,
+    Arch, BinaryFormat, CfgAbi, CodeModel, DebuginfoKind, MergeFunctions, Os, PanicStrategy,
+    RelocModel, RelroLevel, SanitizerSet, SmallDataThresholdSupport, SplitDebuginfo,
+    StackProtector, SymbolVisibility, Target, TargetTuple, TlsModel, apple,
 };
 
 use crate::code_stats::CodeStats;
@@ -372,6 +372,35 @@ impl EarlySession {
 
     pub fn relocation_model(&self) -> RelocModel {
         self.opts.cg.relocation_model.unwrap_or(self.target.relocation_model)
+    }
+
+    /// Returns `true` if the target supports ELF dynamically linked storage.
+    pub fn target_supports_dls(&self) -> bool {
+        self.target.binary_format == BinaryFormat::Elf
+            && self.target.dynamic_linking
+            && !self.target.is_like_solaris
+            && !matches!(self.target.cfg_abi, CfgAbi::Ilp32 | CfgAbi::X32)
+            && matches!(
+                (&self.target.arch, self.target.pointer_width),
+                (Arch::AArch64 | Arch::RiscV64 | Arch::X86_64, 64)
+                    | (Arch::Arm | Arch::RiscV32 | Arch::X86, 32)
+            )
+    }
+
+    /// Returns `true` if `-Zdls` is enabled on a target that supports ELF
+    /// dynamically linked storage (see [`Session::target_supports_dls`]); the
+    /// option is ignored otherwise. It is disabled by default.
+    pub fn dls_enabled(&self) -> bool {
+        self.opts.unstable_opts.dls == Some(true) && self.target_supports_dls()
+    }
+
+    /// Returns `true` if mutable statics may be placed in ELF dynamically
+    /// linked storage: see [`Session::dls_enabled`], and code must also be
+    /// position-independent and suitable for shared objects. Whether a given
+    /// output actually uses dynamically linked storage further depends on its
+    /// crate types.
+    pub fn dls(&self) -> bool {
+        self.dls_enabled() && self.relocation_model() == RelocModel::Pic
     }
 
     pub fn code_model(&self) -> Option<CodeModel> {
@@ -1756,6 +1785,12 @@ fn validate_commandline_args_with_session_available(sess: &Session) {
                 target_triple: &sess.opts.target_triple,
             });
         }
+    }
+
+    if sess.opts.unstable_opts.dls == Some(true) && !sess.target_supports_dls() {
+        sess.dcx().emit_warn(diagnostics::DlsNotSupportedForTarget {
+            target_triple: &sess.opts.target_triple,
+        });
     }
 
     if sess.opts.unstable_opts.small_data_threshold.is_some() {

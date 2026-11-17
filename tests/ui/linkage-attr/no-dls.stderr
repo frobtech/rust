@@ -1,0 +1,64 @@
+error: unsafe attribute used without unsafe
+  --> $DIR/no-dls.rs:16:3
+   |
+LL | #[no_dls]
+   |   ^^^^^^ usage of unsafe attribute
+   |
+help: wrap the attribute in `unsafe(...)`
+   |
+LL | #[unsafe(no_dls)]
+   |   +++++++      +
+
+error[E0565]: malformed `no_dls` attribute input
+  --> $DIR/no-dls.rs:19:3
+   |
+LL | #[unsafe(no_dls = "yes")]
+   |   ^^^^^^^^^^^^^^-------^
+   |                 |
+   |                 didn't expect any arguments here
+   |
+help: must be of the form
+   |
+LL - #[unsafe(no_dls = "yes")]
+LL + #[unsafe(no_dls)]
+   |
+
+error: the `no_dls` attribute cannot be used on functions
+  --> $DIR/no-dls.rs:22:10
+   |
+LL | #[unsafe(no_dls)]
+   |          ^^^^^^
+LL | pub fn function() {}
+   |
+   = help: the `no_dls` attribute can only be applied to statics
+
+error: the `no_dls` attribute cannot be used on constants
+  --> $DIR/no-dls.rs:25:10
+   |
+LL | #[unsafe(no_dls)]
+   |          ^^^^^^
+LL | pub const CONSTANT: u32 = 0;
+   |
+   = help: the `no_dls` attribute can only be applied to statics
+
+error: the `no_dls` attribute cannot be used on structs
+  --> $DIR/no-dls.rs:28:10
+   |
+LL | #[unsafe(no_dls)]
+   |          ^^^^^^
+LL | pub struct Struct;
+   |
+   = help: the `no_dls` attribute can only be applied to statics
+
+error: the `no_dls` attribute cannot be used on foreign statics
+  --> $DIR/no-dls.rs:32:14
+   |
+LL |     #[unsafe(no_dls)]
+   |              ^^^^^^
+LL |     static FOREIGN: u32;
+   |
+   = help: the `no_dls` attribute can only be applied to statics
+
+error: aborting due to 6 previous errors
+
+For more information about this error, try `rustc --explain E0565`.

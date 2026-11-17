@@ -255,6 +255,7 @@ impl<'tcx> CheckAttrVisitor<'tcx> {
             AttributeKind::NeedsPanicRuntime => (),
             AttributeKind::NoBuiltins => (),
             AttributeKind::NoCore { .. } => (),
+            AttributeKind::NoDls(..) => (),
             AttributeKind::NoImplicitPrelude => (),
             AttributeKind::NoLink => (),
             AttributeKind::NoMain => (),

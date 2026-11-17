@@ -1,0 +1,4 @@
+warning: `-Z dls` is not supported for target wasm32-unknown-unknown and will be ignored
+
+warning: 1 warning emitted
+

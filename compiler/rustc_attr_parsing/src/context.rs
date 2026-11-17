@@ -299,6 +299,7 @@ attribute_parsers!(
         Single<WithoutArgs<NeedsPanicRuntimeParser>>,
         Single<WithoutArgs<NoBuiltinsParser>>,
         Single<WithoutArgs<NoCoreParser>>,
+        Single<WithoutArgs<NoDlsParser>>,
         Single<WithoutArgs<NoImplicitPreludeParser>>,
         Single<WithoutArgs<NoLinkParser>>,
         Single<WithoutArgs<NoMainParser>>,

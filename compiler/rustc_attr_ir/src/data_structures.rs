@@ -1075,6 +1075,9 @@ pub enum AttributeKind {
     /// Represents `#[no_core]`
     NoCore,
 
+    /// Represents `#[no_dls]`
+    NoDls(Span),
+
     /// Represents `#[no_implicit_prelude]`
     NoImplicitPrelude,
 

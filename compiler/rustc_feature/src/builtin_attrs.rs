@@ -142,6 +142,7 @@ pub static BUILTIN_ATTRIBUTES: &[Symbol] = &[
     sym::needs_panic_runtime,
     sym::no_builtins,
     sym::no_core,
+    sym::no_dls,
     sym::no_implicit_prelude,
     sym::no_link,
     sym::no_main,

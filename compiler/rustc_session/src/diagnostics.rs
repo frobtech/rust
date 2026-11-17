@@ -408,6 +408,12 @@ pub(crate) struct PointerAuthenticationNotSupportedForTarget<'a> {
 }
 
 #[derive(Diagnostic)]
+#[diag("`-Z dls` is not supported for target {$target_triple} and will be ignored")]
+pub(crate) struct DlsNotSupportedForTarget<'a> {
+    pub(crate) target_triple: &'a TargetTuple,
+}
+
+#[derive(Diagnostic)]
 #[diag(
     "`-Z small-data-threshold` is not supported for target {$target_triple} and will be ignored"
 )]

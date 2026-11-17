@@ -1,0 +1,15 @@
+error: usage of the unsafe `no_dls` attribute
+  --> $DIR/no-dls-unsafe-code.rs:8:3
+   |
+LL | #[unsafe(no_dls)]
+   |   ^^^^^^^^^^^^^^
+   |
+   = note: `#[no_dls]` overrides where the static is placed in memory; the program must not rely on it being part of the module's dynamically linked storage
+note: the lint level is defined here
+  --> $DIR/no-dls-unsafe-code.rs:3:9
+   |
+LL | #![deny(unsafe_code)]
+   |         ^^^^^^^^^^^
+
+error: aborting due to 1 previous error
+

@@ -1501,6 +1501,7 @@ symbols! {
         no_crate_inject,
         no_debug,
         no_default_passes,
+        no_dls,
         no_implicit_autorefs,
         no_implicit_prelude,
         no_inline,

@@ -1,0 +1,4 @@
+warning: `-Z dls` is not supported for target powerpc64le-unknown-linux-gnu and will be ignored
+
+warning: 1 warning emitted
+

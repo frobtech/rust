@@ -751,6 +751,18 @@ impl NoArgsAttributeParser for FfiPureParser {
     }
 }
 
+pub(crate) struct NoDlsParser;
+impl NoArgsAttributeParser for NoDlsParser {
+    const PATH: &[Symbol] = &[sym::no_dls];
+    const SAFETY: AttributeSafety = AttributeSafety::Unsafe {
+        note: "`#[no_dls]` overrides where the static is placed in memory; the program must not rely on it being part of the module's dynamically linked storage",
+        unsafe_since: None,
+    };
+    const ALLOWED_TARGETS: AllowedTargets<'_> = AllowedTargets::AllowList(&[Allow(Target::Static)]);
+    const STABILITY: AttributeStability = unstable!(no_dls);
+    const CREATE: fn(Span) -> AttributeKind = AttributeKind::NoDls;
+}
+
 pub(crate) struct RustcStdInternalSymbolParser;
 impl NoArgsAttributeParser for RustcStdInternalSymbolParser {
     const PATH: &[Symbol] = &[sym::rustc_std_internal_symbol];

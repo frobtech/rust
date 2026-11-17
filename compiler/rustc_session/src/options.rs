@@ -2597,6 +2597,10 @@ options! {
         "disable caching of compiled objects by the codegen backend during incremental compilation"),
     disable_param_env_normalization_hack: bool = (false, parse_bool, [TRACKED],
         "do not treat all aliases in the environment as rigid with `-Znext-solver`"),
+    dls: Option<bool> = (None, parse_opt_bool, [TRACKED],
+        "place mutable statics in dynamically linked storage (`SHF_DLS`) when building \
+        position-independent shared objects for supported ELF targets \
+        (default: no)"),
     dual_proc_macros: bool = (false, parse_bool, [TRACKED],
         "load proc macros for both target and host, but only link to the target (default: no)"),
     dump_dep_graph: bool = (false, parse_bool, [UNTRACKED],
