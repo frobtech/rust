@@ -227,6 +227,9 @@ bitflags::bitflags! {
         /// As such, we must make sure these symbols really do exist in the final binary/library.
         /// This flag is put on both the implementations of EIIs and the foreign item they implement.
         const EXTERNALLY_IMPLEMENTABLE_ITEM = 1 << 18;
+        /// `#[no_dls]`: indicates that a static must not be placed in
+        /// dynamically linked storage even under `-Zdls`.
+        const NO_DLS = 1 << 19;
     }
 }
 rustc_data_structures::external_bitflags_debug! { CodegenFnAttrFlags }

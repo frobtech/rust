@@ -46,7 +46,9 @@ impl<'tcx> PreDefineCodegenMethods<'tcx> for CodegenCx<'_, 'tcx> {
         llvm::set_linkage(g, base::linkage_to_llvm(linkage));
         self.set_visibility(g, linkage, visibility);
 
-        self.assume_dso_local(g, false);
+        if !self.static_in_dls(def_id) {
+            self.assume_dso_local(g, false);
+        }
 
         let attrs = self.tcx.codegen_instance_attrs(instance.def);
         if let Some(alias) = attrs.foreign_item_symbol_alias {

@@ -225,9 +225,14 @@ fn check_and_apply_linkage<'ll, 'tcx>(
         };
         llvm::set_linkage(actual_global, base::linkage_to_llvm(linkage));
 
-        // Normally this is done in `get_static_inner`, but when as we generate an internal global,
-        // it will apply the dso_local to the internal global instead, so do it here, too.
-        cx.assume_dso_local(actual_global, true);
+        // Normally this is done in `get_static_inner`, but when we generate an internal global
+        // (`_rust_extern_with_linkage_*`, which is non-constant in IR so LLVM will not fold
+        // loads into direct references to `actual_global`, and which therefore lands in
+        // `.dlsdata` under `-Zdls`), `get_static_inner` will apply `dso_local` to that
+        // internal global instead, so apply it to `actual_global` here too.
+        if llvm::LLVMIsAGlobalVariable(actual_global).is_none() || !cx.static_in_dls(def_id) {
+            cx.assume_dso_local(actual_global, true);
+        }
 
         // Sign the function pointer that is used to initialize the global
         let initializer = if should_sign {
@@ -344,6 +349,87 @@ impl<'ll> CodegenCx<'ll, '_> {
         gv
     }
 
+    /// Returns whether a custom `#[link_section]` name may receive `SHF_DLS`
+    /// under LLVM's `"dls"` module flag (`TargetMachine.cpp:isDlsSectionName`).
+    ///
+    /// Section names starting with `.` are reserved for the system, linker, or
+    /// loader (`.data`, `.bss`, `.data.rel.ro`, `.init_array`, `.note.*`, ...)
+    /// and never receive `SHF_DLS`, except for `.dlsdata`/`.dlsbss` themselves.
+    /// LLVM instrumentation and metadata section prefixes are also excluded.
+    fn is_dls_section_name(name: &str) -> bool {
+        if name.starts_with('.') {
+            return name == ".dlsdata"
+                || name.starts_with(".dlsdata.")
+                || name == ".dlsbss"
+                || name.starts_with(".dlsbss.");
+        }
+        ![
+            "__llvm",
+            "llvm_",
+            "llvm.",
+            "__sancov",
+            "__asan",
+            "asan_globals",
+            "__hwasan",
+            "hwasan_globals",
+            "__msan",
+            "__memprof",
+        ]
+        .iter()
+        .any(|prefix| name.starts_with(prefix))
+    }
+
+    /// Returns whether the static `def_id` may be placed in dynamically linked
+    /// storage, so it must not be assumed to be at a fixed offset from code
+    /// (i.e. `dso_local`).
+    ///
+    /// For statics defined in Rust, this mirrors LLVM's eligibility rule for
+    /// the `"dls"` module flag (`TargetMachine.cpp:mayUseDls` / `isDlsStorage`):
+    /// a mutable, non-thread-local global variable without the `"no-dls"`
+    /// attribute whose explicit section name (if any) allows `SHF_DLS` (see
+    /// [`Self::is_dls_section_name`]). Foreign statics may be defined in
+    /// dynamically linked storage by other languages unless their explicit
+    /// section name rules that out.
+    ///
+    /// LLVM IR requires internal and hidden globals to be `dso_local`, so for
+    /// definitions with that linkage or visibility, LLVM must recognize
+    /// dynamically linked storage from the module flag.
+    pub(crate) fn static_in_dls(&self, def_id: DefId) -> bool {
+        if !self.dls {
+            return false;
+        }
+        let attrs = self.tcx.codegen_fn_attrs(def_id);
+        if attrs.flags.contains(CodegenFnAttrFlags::THREAD_LOCAL)
+            || attrs.link_section.is_some_and(|s| !Self::is_dls_section_name(s.as_str()))
+            || self.static_opted_out_of_dls(def_id)
+        {
+            return false;
+        }
+        if self.tcx.is_foreign_item(def_id) {
+            return true;
+        }
+        // This is the mutability that `codegen_static_item` forwards to LLVM.
+        self.tcx
+            .eval_static_initializer(def_id)
+            .is_ok_and(|alloc| alloc.inner().mutability.is_mut())
+    }
+
+    /// Returns whether `#[no_dls]` applies to the static `def_id`, either
+    /// directly or, for a nested static, through the static whose initializer
+    /// created it.
+    pub(crate) fn static_opted_out_of_dls(&self, mut def_id: DefId) -> bool {
+        loop {
+            let attrs = self.tcx.codegen_fn_attrs(def_id);
+            if attrs.flags.contains(CodegenFnAttrFlags::NO_DLS) {
+                return true;
+            }
+            match self.tcx.def_kind(def_id) {
+                DefKind::Static { nested: true, .. } => def_id = self.tcx.parent(def_id),
+                _ => return false,
+            }
+        }
+    }
+
     #[instrument(level = "debug", skip(self))]
     pub(crate) fn get_static(&self, def_id: DefId) -> Value<'ll> {
         let instance = Instance::mono(self.tcx, def_id);
@@ -392,7 +478,11 @@ impl<'ll> CodegenCx<'ll, '_> {
 
             let g = self.declare_global(sym, llty);
 
-            if !self.tcx.is_reachable_non_generic(def_id) {
+            // A hidden declaration would be `dso_local`, letting LLVM reach the
+            // static without the GOT, which is not possible if it lives in
+            // dynamically linked storage. Its definition in another codegen
+            // unit is still hidden, so the linked symbol is hidden either way.
+            if !self.tcx.is_reachable_non_generic(def_id) && !self.static_in_dls(def_id) {
                 llvm::set_visibility(g, llvm::Visibility::Hidden);
             }
 
@@ -415,7 +505,23 @@ impl<'ll> CodegenCx<'ll, '_> {
             llvm::set_thread_local_mode(g, self.tls_model);
         }
 
-        let dso_local = self.assume_dso_local(g, true);
+        let dso_local = !self.static_in_dls(def_id) && self.assume_dso_local(g, true);
+
+        // Tell LLVM when a Rust-defined static declaration is not in dynamically
+        // linked storage. Unlike `codegen_static_item`, `declare_global` does not
+        // mark immutable statics `constant` or attach `#[link_section]`, so under
+        // `-Zdls` LLVM's `isDlsStorage` would otherwise treat every section-less
+        // declaration (including cross-CGU and cross-crate `Freeze` statics) as
+        // potentially living in dynamically linked storage and reach it via the
+        // GOT. Also emit `"no-dls"` for explicit `#[no_dls]` opt-outs even when
+        // `-Zdls` is disabled, in case LTO merges this module with one that uses
+        // dynamically linked storage.
+        if !self.tcx.is_foreign_item(def_id)
+            && !fn_attrs.flags.contains(CodegenFnAttrFlags::THREAD_LOCAL)
+            && (self.static_opted_out_of_dls(def_id) || (self.dls && !self.static_in_dls(def_id)))
+        {
+            llvm::add_global_variable_string_attr(g, "no-dls");
+        }
 
         if !def_id.is_local() {
             let is_eii = fn_attrs.flags.contains(CodegenFnAttrFlags::EXTERNALLY_IMPLEMENTABLE_ITEM);
@@ -531,11 +637,26 @@ impl<'ll> CodegenCx<'ll, '_> {
         set_global_alignment(self, g, alloc.align);
         llvm::set_initializer(g, v);
 
-        self.assume_dso_local(g, true);
+        if !self.static_in_dls(def_id) {
+            self.assume_dso_local(g, true);
+        }
 
         // Forward the allocation's mutability (picked by the const interner) to LLVM.
         if alloc.mutability.is_not() {
             llvm::set_global_constant(g, true);
+        }
+
+        // Mutable statics are placed in dynamically linked storage under
+        // `-Zdls` unless opted out. Attach `"no-dls"` to definitions that do not
+        // use dynamically linked storage under `-Zdls` as well (so ThinLTO
+        // `available_externally` imports preserve `"no-dls"` after
+        // `EliminateAvailableExternallyPass` converts them back into external
+        // declarations), and always attach it for explicit `#[no_dls]` opt-outs
+        // regardless of `-Zdls` so that LTO respects the opt-out.
+        if !attrs.flags.contains(CodegenFnAttrFlags::THREAD_LOCAL)
+            && (self.static_opted_out_of_dls(def_id) || (self.dls && !self.static_in_dls(def_id)))
+        {
+            llvm::add_global_variable_string_attr(g, "no-dls");
         }
 
         debuginfo::build_global_var_di_node(self, def_id, g);

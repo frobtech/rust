@@ -2718,6 +2718,11 @@ unsafe extern "C" {
 
     pub(crate) fn LLVMRustIsAnyArm64Coff(buf_ptr: *const u8, buf_len: usize) -> bool;
 
+    pub(crate) fn LLVMRustAddGlobalVariableStringAttr<'ll>(
+        GlobalVar: Value<'ll>,
+        Name: *const c_uchar, // See "PTR_LEN_STR".
+        NameLen: size_t,
+    );
     pub(crate) fn LLVMRustSetNoSanitizeAddress<'ll>(Global: Value<'ll>);
     pub(crate) fn LLVMRustSetNoSanitizeHWAddress<'ll>(Global: Value<'ll>);
 

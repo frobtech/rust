@@ -190,6 +190,7 @@ fn process_builtin_attrs(
             },
             AttributeKind::FfiConst => codegen_fn_attrs.flags |= CodegenFnAttrFlags::FFI_CONST,
             AttributeKind::FfiPure(_) => codegen_fn_attrs.flags |= CodegenFnAttrFlags::FFI_PURE,
+            AttributeKind::NoDls(_) => codegen_fn_attrs.flags |= CodegenFnAttrFlags::NO_DLS,
             AttributeKind::RustcStdInternalSymbol => {
                 codegen_fn_attrs.flags |= CodegenFnAttrFlags::RUSTC_STD_INTERNAL_SYMBOL
             }

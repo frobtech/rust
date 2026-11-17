@@ -97,6 +97,9 @@ pub(crate) struct FullCx<'ll, 'tcx> {
     pub scx: SimpleCx<'ll>,
     pub use_dll_storage_attrs: bool,
     pub tls_model: llvm::ThreadLocalMode,
+    /// Whether mutable statics are placed in ELF dynamically linked storage; see
+    /// [`use_dls`].
+    pub dls: bool,
 
     pub codegen_unit: &'tcx CodegenUnit<'tcx>,
 
@@ -176,6 +179,17 @@ pub(crate) struct FullCx<'ll, 'tcx> {
 
     /// Cache of kernel-specific globals
     pub offload_kernel_cache: RefCell<FxHashMap<String, OffloadKernelGlobals<'ll>>>,
+}
+
+/// Returns whether mutable statics in this crate are placed in ELF dynamically
+/// linked storage.
+///
+/// Shared-object and library crate types use dynamically linked storage under
+/// `-Zdls` with `-Crelocation-model=pic` (see [`Session::dls`]). Executables
+/// link their own statics directly at a fixed offset from the executable's code.
+pub(crate) fn use_dls(tcx: TyCtxt<'_>) -> bool {
+    tcx.sess.dls()
+        && tcx.crate_types().iter().any(|&crate_type| crate_type != CrateType::Executable)
 }
 
 fn to_llvm_tls_model(tls_model: TlsModel) -> llvm::ThreadLocalMode {
@@ -266,7 +280,6 @@ fn init_module<'ll, 'tcx>(tcx: TyCtxt<'tcx>, llcx: llvm::Context<'ll>, llmod: ll
             llvm::LLVMRustSetModulePICLevel(llmod);
         }
         // PIE is potentially more effective than PIC, but can only be used in executables.
-        // If all our outputs are executables, then we can relax PIC to PIE.
         if reloc_model == RelocModel::Pie
             || tcx.crate_types().iter().all(|ty| *ty == CrateType::Executable)
         {
@@ -274,6 +287,15 @@ fn init_module<'ll, 'tcx>(tcx: TyCtxt<'tcx>, llcx: llvm::Context<'ll>, llmod: ll
                 llvm::LLVMRustSetModulePIELevel(llmod);
             }
         }
+    }
+
+    // Ask LLVM to place mutable globals in ELF dynamically linked storage
+    // (`SHF_DLS`) and to reach them only through the GOT, so that the dynamic
+    // linker can move them away from the module's code. LLVM itself excludes
+    // constant, thread-local, and reserved-section globals, as well as those
+    // with the "no-dls" attribute.
+    if use_dls(tcx) {
+        llvm::add_module_flag_u32(llmod, llvm::ModuleFlagMergeBehavior::Error, "dls", 1);
     }
 
     // Linking object files with different code models is undefined behavior
@@ -682,6 +704,8 @@ impl<'ll, 'tcx> CodegenCx<'ll, 'tcx> {
 
         let tls_model = to_llvm_tls_model(tcx.sess.tls_model());
 
+        let dls = use_dls(tcx);
+
         let ModuleRefs { llcx, llmod, .. } = module_refs;
 
         let coverage_cx =
@@ -724,6 +748,7 @@ impl<'ll, 'tcx> CodegenCx<'ll, 'tcx> {
                 scx: SimpleCx::new(llmod, llcx, tcx.data_layout.pointer_size()),
                 use_dll_storage_attrs,
                 tls_model,
+                dls,
                 codegen_unit,
                 instances: Default::default(),
                 intrinsic_instances: Default::default(),

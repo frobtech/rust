@@ -1681,6 +1681,12 @@ extern "C" bool LLVMRustLLVMHasZstdCompression() {
   return llvm::compression::zstd::isAvailable();
 }
 
+extern "C" void LLVMRustAddGlobalVariableStringAttr(LLVMValueRef GlobalVar,
+                                                   const char *Name,
+                                                   size_t NameLen) {
+  unwrap<GlobalVariable>(GlobalVar)->addAttribute(StringRef(Name, NameLen));
+}
+
 extern "C" void LLVMRustSetNoSanitizeAddress(LLVMValueRef Global) {
   GlobalValue &GV = *unwrap<GlobalValue>(Global);
   GlobalValue::SanitizerMetadata MD;

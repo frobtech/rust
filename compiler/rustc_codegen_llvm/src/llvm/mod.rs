@@ -469,6 +469,13 @@ pub(crate) fn add_module_flag_str<'ll>(
     }
 }
 
+/// Adds a string attribute with no value to a global variable.
+pub(crate) fn add_global_variable_string_attr<'ll>(global_var: Value<'ll>, name: &str) {
+    unsafe {
+        LLVMRustAddGlobalVariableStringAttr(global_var, name.as_ptr(), name.len());
+    }
+}
+
 pub(crate) fn set_dllimport_storage_class<'ll>(v: Value<'ll>) {
     unsafe {
         LLVMSetDLLStorageClass(v, DLLStorageClass::DllImport);
