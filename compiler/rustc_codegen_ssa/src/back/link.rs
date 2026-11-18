@@ -3388,10 +3388,11 @@ fn add_order_independent_options(
 
     add_relro_args(cmd, sess);
 
-    // Shared objects keep dynamically linked storage in a `PT_DLS` segment for the dynamic
-    // linker. Executables omit `-z dls` so the linker defaults to `-z nodls`, merging any
-    // `SHF_DLS` sections from rlibs (including the standard library) back into `.data`/`.bss`.
-    if link_output_kind == LinkOutputKind::DynamicDylib && sess.dls() {
+    // Shared objects, and dynamic PIE executables under `-Zdls-pie`, keep dynamically linked
+    // storage in a `PT_DLS` segment. Other executables omit `-z dls` so the linker defaults to
+    // `-z nodls`, merging `SHF_DLS` sections from rlibs back into ordinary `.data`/`.bss`.
+    let dls_pie = link_output_kind == LinkOutputKind::DynamicPicExe && sess.dls_pie();
+    if dls_pie || (link_output_kind == LinkOutputKind::DynamicDylib && sess.dls()) {
         cmd.dls();
     }
 

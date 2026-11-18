@@ -21,8 +21,11 @@ Supported values for this option are:
 
 Dynamically linked storage is only supported on ELF targets with dynamic
 linking for the x86, x86-64 (LP64), AArch64 (LP64), Arm, and RISC-V
-architectures; the option is ignored, with a warning, elsewhere. It only
-affects code generated for shared objects (`-C relocation-model=pic`).
+architectures; the option is ignored, with a warning, elsewhere. By default it
+only affects code generated for shared objects (`-C relocation-model=pic`); see
+[`-Z dls-pie`](dls-pie.md) to also enable it for dynamic PIE executables
+(which compiles the executable as shared-object PIC, including general-dynamic
+TLS unless overridden by `-Z tls-model`).
 
 Because globals in dynamically linked storage have no fixed offset from code,
 `-Z dls=yes` accesses eligible definitions and declarations (including `extern`

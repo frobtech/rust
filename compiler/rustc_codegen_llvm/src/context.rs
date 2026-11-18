@@ -185,11 +185,19 @@ pub(crate) struct FullCx<'ll, 'tcx> {
 /// linked storage.
 ///
 /// Shared-object and library crate types use dynamically linked storage under
-/// `-Zdls` with `-Crelocation-model=pic` (see [`Session::dls`]). Executables
-/// link their own statics directly at a fixed offset from the executable's code.
+/// `-Zdls` with `-Crelocation-model=pic` (see [`Session::dls`]). Executable
+/// crates only use dynamically linked storage when `-Zdls-pie` is also enabled
+/// for a dynamic PIE executable (see [`Session::dls_pie`]).
 pub(crate) fn use_dls(tcx: TyCtxt<'_>) -> bool {
-    tcx.sess.dls()
-        && tcx.crate_types().iter().any(|&crate_type| crate_type != CrateType::Executable)
+    tcx.crate_types().iter().any(|&crate_type| match crate_type {
+        CrateType::Executable => tcx.sess.dls_pie(),
+        CrateType::Dylib
+        | CrateType::Cdylib
+        | CrateType::ProcMacro
+        | CrateType::Sdylib
+        | CrateType::Rlib
+        | CrateType::StaticLib => tcx.sess.dls(),
+    })
 }
 
 fn to_llvm_tls_model(tls_model: TlsModel) -> llvm::ThreadLocalMode {
@@ -279,9 +287,12 @@ fn init_module<'ll, 'tcx>(tcx: TyCtxt<'tcx>, llcx: llvm::Context<'ll>, llmod: ll
         unsafe {
             llvm::LLVMRustSetModulePICLevel(llmod);
         }
-        // PIE is potentially more effective than PIC, but can only be used in executables.
-        if reloc_model == RelocModel::Pie
-            || tcx.crate_types().iter().all(|ty| *ty == CrateType::Executable)
+        // PIE is potentially more effective than PIC, but can only be used in executables,
+        // and assumes globals stay at a fixed offset from the executable's code (unlike
+        // dynamically linked storage under `-Zdls-pie`).
+        if (reloc_model == RelocModel::Pie
+            || tcx.crate_types().iter().all(|ty| *ty == CrateType::Executable))
+            && !use_dls(tcx)
         {
             unsafe {
                 llvm::LLVMRustSetModulePIELevel(llmod);

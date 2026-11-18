@@ -832,6 +832,7 @@ fn test_unstable_options_tracking_hash() {
     tracked!(dep_info_omit_d_target, true);
     tracked!(direct_access_external_data, Some(true));
     tracked!(dls, Some(true));
+    tracked!(dls_pie, Some(true));
     tracked!(dual_proc_macros, true);
     tracked!(dwarf_version, Some(5));
     tracked!(embed_metadata, Some(false));

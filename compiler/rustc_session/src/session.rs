@@ -387,11 +387,19 @@ impl EarlySession {
             )
     }
 
-    /// Returns `true` if `-Zdls` is enabled on a target that supports ELF
+    /// Returns `true` if `-Zdls` is enabled (including when implied by
+    /// `-Zdls-pie=yes`) on a target that supports ELF
     /// dynamically linked storage (see [`Session::target_supports_dls`]); the
     /// option is ignored otherwise. It is disabled by default.
     pub fn dls_enabled(&self) -> bool {
-        self.opts.unstable_opts.dls == Some(true) && self.target_supports_dls()
+        self.opts.unstable_opts.dls.unwrap_or(self.dls_pie_enabled()) && self.target_supports_dls()
+    }
+
+    /// Returns `true` if `-Zdls-pie=yes` was given on a target that supports
+    /// ELF dynamically linked storage (see [`Session::target_supports_dls`]);
+    /// the option is ignored otherwise.
+    pub fn dls_pie_enabled(&self) -> bool {
+        self.opts.unstable_opts.dls_pie == Some(true) && self.target_supports_dls()
     }
 
     /// Returns `true` if mutable statics may be placed in ELF dynamically
@@ -833,6 +841,16 @@ impl Session {
         } else {
             self.target.crt_static_default
         }
+    }
+
+    /// Returns `true` if dynamic PIE executables may also place mutable statics
+    /// in ELF dynamically linked storage.
+    pub fn dls_pie(&self) -> bool {
+        self.dls_enabled()
+            && self.dls_pie_enabled()
+            && self.target.position_independent_executables
+            && !self.crt_static(Some(CrateType::Executable))
+            && matches!(self.relocation_model(), RelocModel::Pic | RelocModel::Pie)
     }
 
     pub fn is_wasi_reactor(&self) -> bool {
@@ -1787,7 +1805,9 @@ fn validate_commandline_args_with_session_available(sess: &Session) {
         }
     }
 
-    if sess.opts.unstable_opts.dls == Some(true) && !sess.target_supports_dls() {
+    if (sess.opts.unstable_opts.dls == Some(true) || sess.opts.unstable_opts.dls_pie == Some(true))
+        && !sess.target_supports_dls()
+    {
         sess.dcx().emit_warn(diagnostics::DlsNotSupportedForTarget {
             target_triple: &sess.opts.target_triple,
         });

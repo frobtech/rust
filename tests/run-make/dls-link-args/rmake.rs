@@ -1,13 +1,16 @@
 //! Check that `-Zdls`:
-//! 1. Asks the linker to keep ELF dynamically linked storage in shared objects (`-z dls`), while
-//!    omitting `-z dls` for executables (leaving the linker at its `-z nodls` default).
+//! 1. Asks the linker to keep ELF dynamically linked storage in shared objects (`-z dls`) and in
+//!    dynamic PIE executables when `-Zdls-pie` is also enabled, while omitting `-z dls` otherwise
+//!    (leaving the linker at its `-z nodls` default).
 //! 2. Produces linked ELF outputs where:
 //!    - `cdylib` and `dylib` emit `PT_DLS`, `DT_DLS_RELR`, and `SHF_DLS` sections (`.dlsdata`,
 //!      `.dlsbss`, and writable custom C-identifier sections), with `0 B` in `.data`/`.bss` when
 //!      all linked crates and startup objects are compiled with DLS;
-//!    - `bin` linked against `-Zdls` `rlib`s omits `-z dls` and therefore contains no `PT_DLS`,
-//!      `DT_DLS_RELR`, or `SHF_DLS` sections (demoting the `rlib`'s `.dlsdata`/`.dlsbss` back into
-//!      `.data`/`.bss`).
+//!    - default `bin` and `+crt-static` PIE `bin` linked against `-Zdls` `rlib`s omit `-z dls` and
+//!      therefore contain no `PT_DLS`, `DT_DLS_RELR`, or `SHF_DLS` sections (demoting the `rlib`'s
+//!      `.dlsdata`/`.dlsbss` back into `.data`/`.bss`);
+//!    - dynamic PIE `bin` with `-Zdls-pie=yes` emits `PT_DLS`, `DT_DLS_RELR`, and `SHF_DLS`
+//!      sections.
 
 //@ only-linux
 //@ only-x86_64
@@ -25,6 +28,7 @@ fn z_options_per_link(
     crate_types: &[&str],
     input: &str,
     dls: Option<&str>,
+    dls_pie: Option<&str>,
     extra_args: &[&str],
 ) -> Vec<Vec<String>> {
     let mut cmd = rustc();
@@ -34,6 +38,9 @@ fn z_options_per_link(
     }
     if let Some(value) = dls {
         cmd.arg(format!("-Zdls={value}"));
+    }
+    if let Some(value) = dls_pie {
+        cmd.arg(format!("-Zdls-pie={value}"));
     }
     for &arg in extra_args {
         if let Some(target) = arg.strip_prefix("--target=") {
@@ -74,12 +81,16 @@ fn assert_dls(
     crate_type: &str,
     input: &str,
     dls: Option<&str>,
+    dls_pie: Option<&str>,
     extra_args: &[&str],
     want: &[&str],
 ) {
-    let links = z_options_per_link(&[crate_type], input, dls, extra_args);
+    let links = z_options_per_link(&[crate_type], input, dls, dls_pie, extra_args);
     assert_eq!(links.len(), 1, "expected 1 link line for {crate_type}, got {links:?}");
-    assert_eq!(links[0], want, "crate type {crate_type}, -Zdls={dls:?}, extra={extra_args:?}");
+    assert_eq!(
+        links[0], want,
+        "crate type {crate_type}, -Zdls={dls:?}, -Zdls-pie={dls_pie:?}, extra={extra_args:?}"
+    );
 }
 
 fn readobj_elf(path: &str) -> String {
@@ -184,7 +195,7 @@ fn check_linked_elf_outputs() {
         "unexpected .data/.bss in {out_dylib}:\n{dylib_elf}"
     );
 
-    // 2. Link default `bin` against `libdls_rlib.rlib` with `-Zdls=yes`:
+    // 2. Link default `bin` against `libdls_rlib.rlib` with `-Zdls=yes` (no `-Zdls-pie`):
     //    must omit `-z dls` and demote `SHF_DLS` sections into `.data`/`.bss` with no `PT_DLS`.
     let out_bin_default = format!("{dir}/bin_default");
     rustc()
@@ -215,6 +226,71 @@ fn check_linked_elf_outputs() {
         bin_default_elf.contains("Name: .data ") && bin_default_elf.contains("Name: .bss "),
         "default bin must demote rlib DLS sections into .data/.bss:\n{bin_default_elf}"
     );
+
+    // 3. Link `+crt-static` PIE `bin` against `libdls_rlib.rlib` with `-Zdls=yes -Zdls-pie=yes`:
+    //    must also omit `-z dls` and have no `PT_DLS` or `DT_DLS_RELR`.
+    let out_bin_static_pie = format!("{dir}/bin_static_pie");
+    rustc()
+        .input("dls_cdylib.rs")
+        .crate_type("bin")
+        .opt_level("2")
+        .arg("-Cpanic=abort")
+        .arg("-Ctarget-feature=+crt-static")
+        .arg("-Zdls=yes")
+        .arg("-Zdls-pie=yes")
+        .arg(format!("-L{dir}"))
+        .args(lld_args)
+        .arg("-Clink-arg=-Wl,--entry=run_cdylib")
+        .output(&out_bin_static_pie)
+        .run();
+    let bin_static_pie_elf = readobj_elf(&out_bin_static_pie);
+    assert!(
+        !bin_static_pie_elf.contains("Type: PT_DLS"),
+        "+crt-static bin must not have PT_DLS:\n{bin_static_pie_elf}"
+    );
+    assert!(
+        !bin_static_pie_elf.contains("DLS_RELR"),
+        "+crt-static bin must not have DT_DLS_RELR:\n{bin_static_pie_elf}"
+    );
+    assert!(
+        !bin_static_pie_elf.contains("SHF_DLS"),
+        "+crt-static bin must not keep SHF_DLS:\n{bin_static_pie_elf}"
+    );
+
+    // 4. Link dynamic PIE `bin` with `-Zdls=yes -Zdls-pie=yes`: must emit `PT_DLS`,
+    //    `DT_DLS_RELR`, and `.dlsdata`/`.dlsbss` with `SHF_DLS`.
+    let out_bin_dls_pie = format!("{dir}/bin_dls_pie");
+    rustc()
+        .input("dls_cdylib.rs")
+        .crate_type("bin")
+        .opt_level("2")
+        .arg("-Cpanic=abort")
+        .arg("-Zdls=yes")
+        .arg("-Zdls-pie=yes")
+        .arg(format!("-L{dir}"))
+        .args(lld_args)
+        .arg("-Clink-arg=-Wl,--entry=run_cdylib")
+        .output(&out_bin_dls_pie)
+        .run();
+    let bin_dls_pie_elf = readobj_elf(&out_bin_dls_pie);
+    assert!(
+        bin_dls_pie_elf.contains("Type: PT_DLS"),
+        "dynamic PIE with -Zdls-pie=yes must have PT_DLS:\n{bin_dls_pie_elf}"
+    );
+    assert!(
+        bin_dls_pie_elf.contains("DLS_RELR"),
+        "dynamic PIE with -Zdls-pie=yes must have DT_DLS_RELR:\n{bin_dls_pie_elf}"
+    );
+    assert!(
+        bin_dls_pie_elf.contains("Name: .dlsdata ")
+            && bin_dls_pie_elf.contains("Name: .dlsbss ")
+            && bin_dls_pie_elf.contains("SHF_DLS"),
+        "dynamic PIE with -Zdls-pie=yes must have .dlsdata/.dlsbss with SHF_DLS:\n{bin_dls_pie_elf}"
+    );
+    assert!(
+        !bin_dls_pie_elf.contains("Name: .data ") && !bin_dls_pie_elf.contains("Name: .bss "),
+        "dynamic PIE with -Zdls-pie=yes must have 0 B in .data/.bss:\n{bin_dls_pie_elf}"
+    );
 }
 
 fn main() {
@@ -230,35 +306,50 @@ fn main() {
         ("proc-macro", "proc_macro.rs", &[][..]),
         ("sdylib", "lib.rs", &[][..]),
     ] {
-        assert_dls(crate_type, input, Some("yes"), extra, &["dls"]);
-        assert_dls(crate_type, input, Some("no"), extra, &[]);
-        assert_dls(crate_type, input, None, extra, &[]);
+        assert_dls(crate_type, input, Some("yes"), None, extra, &["dls"]);
+        assert_dls(crate_type, input, Some("no"), None, extra, &[]);
+        assert_dls(crate_type, input, None, None, extra, &[]);
     }
 
-    assert_dls("bin", "main.rs", Some("yes"), &[], &[]);
-    assert_dls("bin", "main.rs", Some("no"), &[], &[]);
-    assert_dls("bin", "main.rs", None, &[], &[]);
+    assert_dls("bin", "main.rs", Some("yes"), None, &[], &[]);
+    assert_dls("bin", "main.rs", Some("no"), None, &[], &[]);
+    assert_dls("bin", "main.rs", None, None, &[], &[]);
+
+    assert_dls("bin", "main.rs", Some("yes"), Some("yes"), &[], &["dls"]);
+    assert_dls("bin", "main.rs", None, Some("yes"), &[], &["dls"]);
+    assert_dls("bin", "main.rs", Some("yes"), Some("no"), &[], &[]);
+    assert_dls("bin", "main.rs", Some("no"), Some("yes"), &[], &[]);
+    assert_dls("bin", "main.rs", Some("yes"), Some("yes"), &["-Ctarget-feature=+crt-static"], &[]);
+    assert_dls("bin", "main.rs", Some("yes"), Some("yes"), &["-Crelocation-model=static"], &[]);
 
     // Fuchsia, like other targets, requires `-Zdls` to be enabled explicitly, and omits `-z dls`
     // on binaries.
     let fuchsia = &["--target=x86_64-unknown-fuchsia", "-Cpanic=abort"];
-    assert_dls("cdylib", "lib.rs", None, fuchsia, &[]);
-    assert_dls("cdylib", "lib.rs", Some("yes"), fuchsia, &["dls"]);
-    assert_dls("cdylib", "lib.rs", Some("no"), fuchsia, &[]);
-    assert_dls("bin", "main.rs", None, fuchsia, &[]);
-    assert_dls("bin", "main.rs", Some("yes"), fuchsia, &[]);
+    assert_dls("cdylib", "lib.rs", None, None, fuchsia, &[]);
+    assert_dls("cdylib", "lib.rs", Some("yes"), None, fuchsia, &["dls"]);
+    assert_dls("cdylib", "lib.rs", Some("no"), None, fuchsia, &[]);
+    assert_dls("bin", "main.rs", None, None, fuchsia, &[]);
+    assert_dls("bin", "main.rs", Some("yes"), None, fuchsia, &[]);
+    assert_dls("bin", "main.rs", None, Some("yes"), fuchsia, &["dls"]);
 
     // Mixed library crate types (`--crate-type=rlib --crate-type=cdylib` and
     // `--crate-type=cdylib --crate-type=dylib`) in a single invocation (`rustc` forbids mixing
     // `bin` with other crate types via `MixedBinCrate`).
-    let mixed_rlib_cdylib = z_options_per_link(&["rlib", "cdylib"], "lib.rs", Some("yes"), &[]);
+    let mixed_rlib_cdylib =
+        z_options_per_link(&["rlib", "cdylib"], "lib.rs", Some("yes"), None, &[]);
     assert_eq!(mixed_rlib_cdylib, vec![vec!["dls".to_owned()]]);
 
-    let mixed_cdylib_dylib = z_options_per_link(&["cdylib", "dylib"], "lib.rs", Some("yes"), &[]);
+    let mixed_cdylib_dylib =
+        z_options_per_link(&["cdylib", "dylib"], "lib.rs", Some("yes"), None, &[]);
     assert_eq!(mixed_cdylib_dylib, vec![vec!["dls".to_owned()], vec!["dls".to_owned()]]);
 
-    let mixed_rel_pie =
-        z_options_per_link(&["rlib", "cdylib"], "lib.rs", Some("yes"), &["-Crelocation-model=pie"]);
+    let mixed_rel_pie = z_options_per_link(
+        &["rlib", "cdylib"],
+        "lib.rs",
+        Some("yes"),
+        Some("yes"),
+        &["-Crelocation-model=pie"],
+    );
     assert_eq!(mixed_rel_pie, vec![Vec::<String>::new()]);
 
     check_linked_elf_outputs();

@@ -2601,6 +2601,9 @@ options! {
         "place mutable statics in dynamically linked storage (`SHF_DLS`) when building \
         position-independent shared objects for supported ELF targets \
         (default: no)"),
+    dls_pie: Option<bool> = (None, parse_opt_bool, [TRACKED],
+        "also place mutable statics of dynamic PIE executables in dynamically linked storage \
+        (`SHF_DLS`) under `-Zdls` (default: no)"),
     dual_proc_macros: bool = (false, parse_bool, [TRACKED],
         "load proc macros for both target and host, but only link to the target (default: no)"),
     dump_dep_graph: bool = (false, parse_bool, [UNTRACKED],
