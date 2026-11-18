@@ -32,6 +32,15 @@ or linker-plugin LTO), definitions from crates compiled without `-Z dls` keep
 their ordinary section placement (via LLVM's `"no-dls-placement"` attribute),
 while merged or imported code accesses eligible mutable globals through the GOT.
 
+When linking, `-Z dls=yes` passes `-z dls` to the linker for shared objects
+(`cdylib`, `dylib`, `proc-macro`, and `sdylib` crates) so that their
+dynamically linked storage is kept in a `PT_DLS` segment. Executables omit
+`-z dls`, leaving the linker at its `-z nodls` default to merge dynamically
+linked storage back into ordinary `.data` and `.bss` so the same compiled
+libraries, including the standard library, can be linked into both shared
+objects and executables without passing `-z nodls` to linkers that do not
+recognize it.
+
 Individual statics can be excluded with the
 [`no_dls`](../language-features/no-dls.md)
 attribute.

@@ -328,6 +328,8 @@ pub(crate) trait Linker {
     fn full_relro(&mut self);
     fn partial_relro(&mut self);
     fn no_relro(&mut self);
+    /// Asks the linker to keep ELF dynamically linked storage in a `PT_DLS` segment.
+    fn dls(&mut self) {}
     fn optimize(&mut self);
     fn pgo_gen(&mut self);
     fn control_flow_guard(&mut self);
@@ -662,6 +664,11 @@ impl<'a> Linker for GccLinker<'a> {
     }
     fn no_relro(&mut self) {
         self.link_args(&["-z", "norelro"]);
+    }
+    fn dls(&mut self) {
+        if self.is_gnu {
+            self.link_args(&["-z", "dls"]);
+        }
     }
 
     fn gc_sections(&mut self, keep_metadata: bool) {

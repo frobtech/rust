@@ -1,3 +1,5 @@
+// ignore-tidy-file-filelength
+
 mod raw_dylib;
 
 use std::collections::BTreeSet;
@@ -3385,6 +3387,13 @@ fn add_order_independent_options(
     cmd.set_output_kind(link_output_kind, crate_type, out_filename);
 
     add_relro_args(cmd, sess);
+
+    // Shared objects keep dynamically linked storage in a `PT_DLS` segment for the dynamic
+    // linker. Executables omit `-z dls` so the linker defaults to `-z nodls`, merging any
+    // `SHF_DLS` sections from rlibs (including the standard library) back into `.data`/`.bss`.
+    if link_output_kind == LinkOutputKind::DynamicDylib && sess.dls() {
+        cmd.dls();
+    }
 
     // Pass optimization flags down to the linker.
     cmd.optimize();
