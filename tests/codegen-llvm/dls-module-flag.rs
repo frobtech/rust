@@ -40,7 +40,7 @@ pub fn main() {}
 // RLIB: !{i32 1, !"dls", i32 1}
 // DISABLED-NOT: !"dls"
 // UNSET-NOT: !"dls"
-// FUCHSIA_UNSET-NOT: !"dls"
+// FUCHSIA_UNSET: !{i32 1, !"dls", i32 1}
 // FUCHSIA_DISABLED-NOT: !"dls"
 // BIN-NOT: !"dls"
 // PIE-NOT: !"dls"

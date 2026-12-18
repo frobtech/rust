@@ -16,8 +16,10 @@ each pay for their own writable pages.
 
 Supported values for this option are:
 
-- `yes` - Place eligible mutable statics in dynamically linked storage.
-- `no` - Use ordinary `.data` and `.bss` sections (the default).
+- `yes` - Place eligible mutable statics in dynamically linked storage
+  (the default on Fuchsia targets).
+- `no` - Use ordinary `.data` and `.bss` sections (the default on other
+  targets).
 
 Dynamically linked storage is only supported on ELF targets with dynamic
 linking for the x86, x86-64 (LP64), AArch64 (LP64), Arm, and RISC-V

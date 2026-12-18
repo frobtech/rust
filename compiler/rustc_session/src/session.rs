@@ -389,9 +389,10 @@ impl EarlySession {
 
     /// Returns `true` if `-Zdls` is enabled on a target that supports ELF
     /// dynamically linked storage (see [`Session::target_supports_dls`]); the
-    /// option is ignored otherwise. It is disabled by default.
+    /// option is ignored otherwise. It is enabled by default on Fuchsia targets.
     pub fn dls_enabled(&self) -> bool {
-        self.opts.unstable_opts.dls == Some(true) && self.target_supports_dls()
+        self.opts.unstable_opts.dls.unwrap_or(self.target.os == Os::Fuchsia)
+            && self.target_supports_dls()
     }
 
     /// Returns `true` if mutable statics may be placed in ELF dynamically

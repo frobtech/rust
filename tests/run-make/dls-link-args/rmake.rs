@@ -239,10 +239,9 @@ fn main() {
     assert_dls("bin", "main.rs", Some("no"), &[], &[]);
     assert_dls("bin", "main.rs", None, &[], &[]);
 
-    // Fuchsia, like other targets, requires `-Zdls` to be enabled explicitly, and omits `-z dls`
-    // on binaries.
+    // Fuchsia enables `-Zdls` by default on shared objects and omits `-z dls` on binaries.
     let fuchsia = &["--target=x86_64-unknown-fuchsia", "-Cpanic=abort"];
-    assert_dls("cdylib", "lib.rs", None, fuchsia, &[]);
+    assert_dls("cdylib", "lib.rs", None, fuchsia, &["dls"]);
     assert_dls("cdylib", "lib.rs", Some("yes"), fuchsia, &["dls"]);
     assert_dls("cdylib", "lib.rs", Some("no"), fuchsia, &[]);
     assert_dls("bin", "main.rs", None, fuchsia, &[]);
