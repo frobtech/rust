@@ -14,8 +14,6 @@ pub(crate) fn opts() -> TargetOptions {
             "--build-id",
             "--hash-style=gnu",
             "-z",
-            "max-page-size=4096",
-            "-z",
             "now",
             "-z",
             "start-stop-visibility=hidden",
